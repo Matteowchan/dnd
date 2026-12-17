@@ -12696,19 +12696,49 @@
     if (tool && document.body.classList.contains('draw-mode')) setDrawMode(false);
   }
 
+  // Panic reset: return the table to the plain "select / grab tokens" state from
+  // ANY tool mode, so a DM is never stuck unable to drag or delete tokens. One
+  // Escape (or the Select tool) always gets back here. Covers draw, eraser,
+  // measure, FX/spell targeting and host Move-Map mode, and cancels any
+  // half-finished gesture of each so no overlay keeps eating pointer events.
+  function exitAllToolModes() {
+    STATE.measuring = null;
+    STATE.fxDrawing = null;
+    STATE.movingMap = null;
+    try { document.getElementById('measurement').style.display = 'none'; } catch (e) {}
+    try { STATE.remoteDrags.delete('__self_measure'); renderRemoteMeasurements(); } catch (e) {}
+    try { document.getElementById('effectslayer').querySelector('#fx-preview-group')?.remove(); } catch (e) {}
+    if (STATE.mapMoveMode) {
+      STATE.mapMoveMode = false;
+      const mb = document.getElementById('move-map-toggle');
+      if (mb) { mb.innerHTML = toggleLabel('Move Map: Off'); mb.classList.remove('primary'); }
+    }
+    document.getElementById('mapcontainer')?.classList.remove('panning');
+    if (document.body.classList.contains('draw-mode')) { try { setDrawMode(false); } catch (e) {} }
+    setActiveTool('select'); // also clears eraser-mode + resets the cursor
+  }
+  // Expose for other call sites / debugging.
+  window.exitAllToolModes = exitAllToolModes;
+
   document.querySelectorAll('.tool-btn[data-tool]').forEach(btn => {
     btn.addEventListener('click', () => setActiveTool(btn.dataset.tool));
   });
-  // Escape leaves draw mode (back to Select) so a DM is never stuck unable to
-  // drag tokens. Only acts when no modal is open (those handle Escape themselves)
-  // and focus isn't in a text field.
+  // Escape — like the Select tool — always returns a DM to the plain token-grab
+  // state, from ANY mode, so they can never be stuck unable to move/delete
+  // tokens. Ignored while a modal is open or a text field has focus (those
+  // handle Escape themselves). Only acts when actually in a tool mode, so it
+  // never swallows an Escape that something else should handle.
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (!document.body.classList.contains('draw-mode')) return;
     if (document.querySelector('.recovery-overlay')) return;
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
-    setActiveTool('select');
+    const inToolMode = document.body.classList.contains('draw-mode')
+      || document.body.classList.contains('eraser-mode')
+      || STATE.mapMoveMode || STATE.measuring || STATE.fxDrawing
+      || (STATE.activeTool && STATE.activeTool !== 'select');
+    if (!inToolMode) return;
+    exitAllToolModes();
   });
   // fx-btn and fx-color elements have been removed; the Spells popup is the
   // single interface for picking spell shape and element.
